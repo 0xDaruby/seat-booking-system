@@ -37,11 +37,10 @@ for (const adapter of ["SQLite", "D1"]) {
     assert.equal((await req("ticket?id=" + first.id, other)).status, 404);
     assert.deepEqual((await (await req("tickets", other)).json()).tickets, []);
 
-    const secondDraft = draft("A2", first.id);
-    const attempts = await Promise.all([
-      req("checkout", owner, secondDraft), req("checkout", owner, draft("A3", first.id)),
-    ]);
+    const competingDrafts = [draft("A2", first.id), draft("A3", first.id)];
+    const attempts = await Promise.all(competingDrafts.map(candidate => req("checkout", owner, candidate)));
     assert.equal(attempts.filter(response => response.status === 201).length, 1);
+    const secondDraft = competingDrafts[attempts.findIndex(response => response.status === 201)];
     assert.equal((await (await req("seats", owner)).json()).canBookAnother, false);
     assert.equal((await (await req("verify", owner, {})).json()).booking.status, "pending");
     assert.equal((await (await req("ticket?id=" + first.id, owner)).json()).ticket.id, first.id);
@@ -50,7 +49,7 @@ for (const adapter of ["SQLite", "D1"]) {
     assert.notEqual(second.id, first.id);
     assert.deepEqual((await (await req("tickets", owner)).json()).tickets.map(ticket => ticket.id), [second.id, first.id]);
     assert.equal((await (await req("checkout", owner, secondDraft)).json()).ticket.id, second.id);
-    assert.deepEqual((await (await req("seats", owner)).json()).seats, { A1: "sold", A2: "sold" });
+    assert.deepEqual((await (await req("seats", owner)).json()).seats, { A1: "sold", [secondDraft.seat]: "sold" });
     // A foreign ticket ID cannot authorize an additional purchase.
     await req("checkout", other, draft("B1"));
     await req("simulate", other, { outcome: "paid" });
